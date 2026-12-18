@@ -1,0 +1,2376 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pollard's Kangaroo CPU — Bitcoin Puzzle 140-bit</title>
+  <style>
+    /* =====================================================================
+       DESIGN TOKENS & BASE THEME (Offline-ready, zero external dependencies)
+       ===================================================================== */
+    :root {
+      --bg-body: #0b1120;
+      --bg-card: #111827;
+      --bg-card-alt: #162033;
+      --bg-input: #0f172a;
+      --border: #1e293b;
+      --border-light: #334155;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent-amber: #f59e0b;
+      --accent-amber-soft: rgba(245, 158, 11, 0.14);
+      --accent-cyan: #22d3ee;
+      --accent-cyan-soft: rgba(34, 211, 238, 0.14);
+      --accent-emerald: #10b981;
+      --accent-emerald-soft: rgba(16, 185, 129, 0.15);
+      --accent-rose: #f43f5e;
+      --accent-rose-soft: rgba(244, 63, 94, 0.15);
+      --accent-indigo: #818cf8;
+      --radius: 14px;
+      --radius-sm: 9px;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      overflow-x: hidden;
+      background-color: var(--bg-body);
+      background-image:
+        radial-gradient(circle at 12% 10%, rgba(34, 211, 238, 0.08), transparent 36%),
+        radial-gradient(circle at 88% 8%, rgba(245, 158, 11, 0.08), transparent 34%);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-container {
+      width: 100%;
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* =====================================================================
+       HEADER
+       ===================================================================== */
+    .header {
+      background: linear-gradient(135deg, var(--bg-card) 0%, var(--bg-card-alt) 100%);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .header-title-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .header-title {
+      font-size: 1.38rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .header-subtitle {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    /* =====================================================================
+       CARDS & GRIDS
+       ===================================================================== */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .card-title {
+      font-size: 1.02rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+    }
+
+    .metric-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .metric-label {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .metric-value {
+      font-family: var(--font-mono);
+      font-size: 1.16rem;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .metric-value.cyan { color: var(--accent-cyan); }
+    .metric-value.amber { color: var(--accent-amber); }
+    .metric-value.emerald { color: var(--accent-emerald); }
+
+    /* =====================================================================
+       FORMS & CONTROLS
+       ===================================================================== */
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .form-label {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    input[type="text"],
+    input[type="number"],
+    select {
+      width: 100%;
+      background: var(--bg-input);
+      color: var(--text-main);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-sm);
+      padding: 9px 11px;
+      font-family: var(--font-mono);
+      font-size: 0.84rem;
+      outline: none;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    select {
+      font-family: var(--font-sans);
+    }
+
+    input:focus, select:focus {
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.15);
+    }
+
+    .checkbox-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .checkbox-label input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent-cyan);
+      cursor: pointer;
+    }
+
+    /* =====================================================================
+       BUTTONS & BADGES
+       ===================================================================== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 9px 15px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-light);
+      background: var(--bg-card-alt);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
+      user-select: none;
+      white-space: nowrap;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: #1e293b;
+      border-color: #475569;
+    }
+
+    .btn:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #0891b2, #0284c7);
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, #06b6d4, #0ea5e9);
+    }
+
+    .btn-amber {
+      background: linear-gradient(135deg, #d97706, #b45309);
+      border-color: #fbbf24;
+      color: #ffffff;
+    }
+
+    .btn-amber:hover:not(:disabled) {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+    }
+
+    .btn-emerald {
+      background: linear-gradient(135deg, #059669, #047857);
+      border-color: #34d399;
+      color: #ffffff;
+    }
+
+    .btn-emerald:hover:not(:disabled) {
+      background: linear-gradient(135deg, #10b981, #059669);
+    }
+
+    .btn-danger {
+      background: linear-gradient(135deg, #e11d48, #be123c);
+      border-color: #fb7185;
+      color: #ffffff;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: linear-gradient(135deg, #f43f5e, #e11d48);
+    }
+
+    .btn-xs {
+      padding: 5px 9px;
+      font-size: 0.76rem;
+      border-radius: 7px;
+    }
+
+    .preset-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-preset {
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border-light);
+      background: var(--bg-input);
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn-preset:hover {
+      color: var(--text-main);
+      border-color: var(--accent-cyan);
+    }
+
+    .btn-preset.active {
+      background: var(--accent-cyan-soft);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      font-family: var(--font-mono);
+    }
+
+    .badge-amber {
+      background: var(--accent-amber-soft);
+      color: var(--accent-amber);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+
+    .badge-cyan {
+      background: var(--accent-cyan-soft);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(34, 211, 238, 0.35);
+    }
+
+    .badge-emerald {
+      background: var(--accent-emerald-soft);
+      color: var(--accent-emerald);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+
+    .badge-rose {
+      background: var(--accent-rose-soft);
+      color: var(--accent-rose);
+      border: 1px solid rgba(244, 63, 94, 0.35);
+    }
+
+    /* =====================================================================
+       INFO BOXES, BANNERS & PROGRESS
+       ===================================================================== */
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+    }
+
+    .info-item {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 9px 12px;
+      min-width: 0;
+    }
+
+    .info-item-label {
+      font-size: 0.72rem;
+      color: var(--text-dim);
+      margin-bottom: 3px;
+    }
+
+    .info-item-val {
+      font-family: var(--font-mono);
+      font-size: 0.79rem;
+      color: var(--text-main);
+      word-break: break-all;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+    }
+
+    .action-btns {
+      display: flex;
+      gap: 6px;
+      flex-wrap: nowrap;
+    }
+
+    .pagination-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 8px 12px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .pagination-bar.visible {
+      display: flex;
+    }
+
+    .segment-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--accent-cyan-soft);
+      border: 1px solid rgba(34, 211, 238, 0.35);
+      border-radius: var(--radius-sm);
+      font-size: 0.82rem;
+    }
+
+    .segment-banner.visible {
+      display: flex;
+    }
+
+    .found-banner {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      padding: 16px 18px;
+      background: var(--accent-emerald-soft);
+      border: 1px solid var(--accent-emerald);
+      border-radius: var(--radius);
+    }
+
+    .found-banner.visible {
+      display: flex;
+    }
+
+    .progress-wrap {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px 12px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .progress-wrap.visible {
+      display: flex;
+    }
+
+    .progress-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 8px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent-cyan), var(--accent-emerald));
+      transition: width 0.12s linear;
+    }
+
+    /* =====================================================================
+       TABLES & LOG CONSOLE
+       ===================================================================== */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-input);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: #162033;
+      color: var(--text-muted);
+      text-align: left;
+      padding: 9px 10px;
+      font-weight: 600;
+      border-bottom: 1px solid var(--border-light);
+      white-space: nowrap;
+    }
+
+    tbody td {
+      padding: 8px 10px;
+      border-bottom: 1px solid rgba(30, 41, 59, 0.7);
+      vertical-align: middle;
+    }
+
+    tbody tr:hover {
+      background: rgba(34, 211, 238, 0.05);
+    }
+
+    .log-box {
+      background: #070c18;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      height: 290px;
+      overflow-y: auto;
+      font-family: var(--font-mono);
+      font-size: 0.77rem;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .log-line {
+      word-break: break-word;
+      line-height: 1.45;
+    }
+
+    .log-time { color: var(--text-dim); margin-right: 6px; }
+    .log-info { color: #cbd5e1; }
+    .log-ok { color: var(--accent-emerald); }
+    .log-warn { color: var(--accent-amber); }
+    .log-err { color: var(--accent-rose); }
+
+    /* =====================================================================
+       TOAST NOTIFICATION
+       ===================================================================== */
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      z-index: 9999;
+      background: #1e293b;
+      color: var(--text-main);
+      border: 1px solid var(--accent-cyan);
+      border-radius: var(--radius-sm);
+      padding: 10px 16px;
+      font-size: 0.84rem;
+      font-weight: 500;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transform: translateY(12px);
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* =====================================================================
+       RESPONSIVE BREAKPOINTS
+       ===================================================================== */
+    @media (max-width: 960px) {
+      .grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .app-container {
+        padding: 12px 10px 36px;
+      }
+      .header {
+        padding: 16px;
+      }
+      .card {
+        padding: 14px;
+      }
+      .controls-grid {
+        grid-template-columns: 1fr !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+
+    <!-- HEADER -->
+    <header class="header">
+      <div class="header-title-wrap">
+        <div class="header-title">
+          <span>🦘 Pollard's Kangaroo CPU</span>
+          <span class="badge badge-amber">Bitcoin Puzzle 140-bit</span>
+          <span class="badge badge-cyan">secp256k1 • Web Workers</span>
+        </div>
+        <div class="header-subtitle">
+          Локальный CPU-движок с настраиваемым датасетом (1/N без лимита), удвоенными детерминированными прыжками и пакетной инверсией Монтгомери.
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" id="btnSelfTest" class="btn btn-amber">⚡ Проверка работы (Тест коллизии)</button>
+        <button type="button" id="btnStartKangaroo" class="btn btn-emerald">▶ Запустить Кенгуру</button>
+        <button type="button" id="btnStopKangaroo" class="btn btn-danger" disabled>⏹ Остановить</button>
+      </div>
+    </header>
+
+    <!-- COLLISION FOUND BANNER -->
+    <section id="foundBanner" class="found-banner">
+      <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+        <strong style="font-size: 1.05rem; color: var(--accent-emerald);">🎉 КОЛЛИЗИЯ НАЙДЕНА И ВЕРИФИЦИРОВАНА НА SECP256K1!</strong>
+        <button type="button" id="btnCopyFoundKey" class="btn btn-xs btn-emerald">📋 Копировать приватный ключ</button>
+      </div>
+      <div class="info-grid">
+        <div class="info-item">
+          <div class="info-item-label">Приватный ключ (HEX)</div>
+          <div id="foundPrivHex" class="info-item-val" style="color: var(--accent-amber); font-weight: 700;">—</div>
+        </div>
+        <div class="info-item">
+          <div class="info-item-label">Публичный ключ (Compressed)</div>
+          <div id="foundPubHex" class="info-item-val" style="color: var(--accent-cyan);">—</div>
+        </div>
+        <div class="info-item">
+          <div class="info-item-label">Bitcoin P2PKH Адрес</div>
+          <div id="foundAddress" class="info-item-val" style="color: var(--accent-emerald); font-weight: 700;">—</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TOP GRID: TARGET KEY & ENGINE PARAMS -->
+    <div class="grid-2">
+      <!-- TARGET PUBKEY CARD -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title">🎯 Целевой публичный ключ (Target)</div>
+          <span id="targetStatusBadge" class="badge badge-cyan">Проверка...</span>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="targetPubKeyInput">Сжатый (33 байта) или несжатый (65 байт) публичный ключ HEX</label>
+          <div style="display: flex; gap: 8px;">
+            <input
+              type="text"
+              id="targetPubKeyInput"
+              value="031f6a332d3c5c4f2de2378c012f429cd109ba07d69690c6c701b6bb87860d6640"
+              spellcheck="false"
+            />
+            <button type="button" id="btnValidateTarget" class="btn btn-primary">Проверить</button>
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-item">
+            <div class="info-item-label">Bitcoin P2PKH Адрес (Compressed)</div>
+            <div id="targetAddrOut" class="info-item-val" style="color: var(--accent-emerald); font-weight: 600;">—</div>
+          </div>
+          <div class="info-item">
+            <div class="info-item-label">Точка X (secp256k1)</div>
+            <div id="targetXOut" class="info-item-val">—</div>
+          </div>
+          <div class="info-item">
+            <div class="info-item-label">Точка Y (secp256k1)</div>
+            <div id="targetYOut" class="info-item-val">—</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- KANGAROO ENGINE SETTINGS CARD -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title">⚙️ Параметры движка Кенгуру (CPU)</div>
+          <span id="engineStateBadge" class="badge badge-amber">Ожидание</span>
+        </div>
+
+        <div class="controls-grid">
+          <div class="form-group">
+            <label class="form-label" for="threadsInput">Потоки CPU (Web Workers)</label>
+            <input type="number" id="threadsInput" min="1" max="64" value="4" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="herdSizeInput">Кенгуру на поток (Tame + Wild)</label>
+            <input type="number" id="herdSizeInput" min="2" max="1024" step="2" value="64" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="dpBitsInput">DP-биты (маска нулей X)</label>
+            <input type="number" id="dpBitsInput" min="4" max="48" value="12" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="jumpCountSelect">Таблица удвоенных прыжков (M)</label>
+            <select id="jumpCountSelect">
+              <option value="16">16 прыжков (2⁰..2¹⁵)</option>
+              <option value="32" selected>32 прыжка (2⁰..2³¹)</option>
+              <option value="64">64 прыжка (2⁰..2⁶³)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="baseJumpInput">Базовый множитель (HEX)</label>
+            <input type="text" id="baseJumpInput" value="0x1" spellcheck="false" />
+          </div>
+        </div>
+
+        <div class="segment-banner" id="segmentBanner">
+          <div>
+            <strong>Активный сегмент поиска:</strong>
+            <span id="activeRangeText" class="mono" style="margin-left: 6px;">Весь диапазон 140-bit</span>
+          </div>
+          <button type="button" id="btnResetSegment" class="btn btn-xs">↺ Сбросить на весь диапазон</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- LIVE TELEMETRY METRICS -->
+    <section class="metrics-grid">
+      <div class="metric-box">
+        <span class="metric-label">Скорость CPU</span>
+        <span id="metricSpeed" class="metric-value cyan">0 j/s</span>
+      </div>
+      <div class="metric-box">
+        <span class="metric-label">Всего прыжков</span>
+        <span id="metricJumps" class="metric-value">0</span>
+      </div>
+      <div class="metric-box">
+        <span class="metric-label">Distinguished Points (DP)</span>
+        <span id="metricDps" class="metric-value amber">0</span>
+      </div>
+      <div class="metric-box">
+        <span class="metric-label">Tame / Wild DP</span>
+        <span id="metricTameWild" class="metric-value">0 / 0</span>
+      </div>
+      <div class="metric-box">
+        <span class="metric-label">Время работы</span>
+        <span id="metricTime" class="metric-value emerald">00:00:00</span>
+      </div>
+    </section>
+
+    <!-- CUSTOMIZABLE DATASET CARD -->
+    <section class="card">
+      <div class="card-header">
+        <div class="card-title" id="datasetCardTitle">🗂️ Настраиваемый датасет (1/4 от 140-bit)</div>
+        <div class="action-btns" style="flex-wrap: wrap;">
+          <button type="button" id="btnGenDataset" class="btn btn-primary">⚙ Сгенерировать датасет</button>
+          <button type="button" id="btnExportJson" class="btn" disabled>⬇ JSON</button>
+          <button type="button" id="btnExportCsv" class="btn" disabled>⬇ CSV</button>
+        </div>
+      </div>
+
+      <!-- Row 1: Bits + Start HEX + End HEX -->
+      <div class="controls-grid" style="grid-template-columns: 140px 1fr 1fr;">
+        <div class="form-group">
+          <label class="form-label" for="dsBitsInput">Битность диапазона</label>
+          <input type="number" id="dsBitsInput" min="20" max="256" value="140" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dsStartHexInput">Начало диапазона (Start HEX)</label>
+          <input type="text" id="dsStartHexInput" value="0x80000000000000000000000000000000000" spellcheck="false" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dsEndHexInput">Конец диапазона (End HEX)</label>
+          <input type="text" id="dsEndHexInput" value="0xfffffffffffffffffffffffffffffffffff" spellcheck="false" />
+        </div>
+      </div>
+
+      <!-- Row 2: Parts N + Placement Mode + Offset -->
+      <div class="controls-grid" style="grid-template-columns: 180px 1.2fr 1fr;">
+        <div class="form-group">
+          <label class="form-label" for="dsPartsInput">Частей N (без лимита)</label>
+          <input type="number" id="dsPartsInput" min="1" step="1" value="4" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dsModeSelect">Режим расстановки точек</label>
+          <select id="dsModeSelect">
+            <option value="bounds" selected>Границы сегментов (N + 1 точек: 0%..100%)</option>
+            <option value="starts">Начала сегментов (N точек)</option>
+            <option value="centers">Центры сегментов (N точек)</option>
+            <option value="random">Случайная точка в каждом сегменте (N точек)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="dsOffsetInput">Смещение Offset (HEX)</label>
+          <input type="text" id="dsOffsetInput" value="0x0" spellcheck="false" />
+        </div>
+      </div>
+
+      <!-- Row 3: Quick Presets + Uncompressed Checkbox -->
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;">
+        <div class="preset-group">
+          <span style="font-size: 0.78rem; color: var(--text-muted); margin-right: 4px;">Пресеты 1/N:</span>
+          <button type="button" class="btn-preset" data-parts="2">1/2</button>
+          <button type="button" class="btn-preset active" data-parts="4">1/4</button>
+          <button type="button" class="btn-preset" data-parts="8">1/8</button>
+          <button type="button" class="btn-preset" data-parts="16">1/16</button>
+          <button type="button" class="btn-preset" data-parts="32">1/32</button>
+          <button type="button" class="btn-preset" data-parts="64">1/64</button>
+          <button type="button" class="btn-preset" data-parts="256">1/256</button>
+          <button type="button" class="btn-preset" data-parts="1024">1/1024</button>
+        </div>
+
+        <label class="checkbox-label">
+          <input type="checkbox" id="dsShowUncompressed" />
+          <span>Показывать несжатые (Uncompressed) ключи и адреса</span>
+        </label>
+      </div>
+
+      <!-- Row 4: Add Manual Private Key -->
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+        <input
+          type="text"
+          id="dsManualKeyInput"
+          placeholder="Добавить произвольный приватный ключ HEX в датасет (например: 0x8000...1234)"
+          style="flex: 1; min-width: 240px;"
+          spellcheck="false"
+        />
+        <button type="button" id="btnAddManualKey" class="btn">➕ Добавить ключ</button>
+      </div>
+
+      <!-- Progress Bar -->
+      <div class="progress-wrap" id="dsProgressWrap">
+        <div class="progress-meta">
+          <span id="dsProgressText">Генерация точек датасета...</span>
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span id="dsProgressPct" class="mono">0%</span>
+            <button type="button" id="btnCancelDataset" class="btn btn-xs btn-danger">✕ Отмена</button>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="dsProgressFill"></div>
+        </div>
+      </div>
+
+      <!-- Dataset Table -->
+      <div class="table-wrap" style="max-height: 420px; overflow-y: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Метка</th>
+              <th>Позиция</th>
+              <th>Приватный ключ (HEX)</th>
+              <th>Публичный ключ</th>
+              <th>Bitcoin P2PKH Адрес</th>
+              <th>Действия</th>
+            </tr>
+          </thead>
+          <tbody id="datasetTableBody">
+            <tr>
+              <td colspan="6" style="text-align: center; color: var(--text-dim);">
+                Нажмите «Сгенерировать датасет» для расчёта опорных точек.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Pagination Bar -->
+      <div class="pagination-bar" id="dsPaginationBar">
+        <span id="dsPageInfo" class="mono">Страница 1 из 1 (всего 0)</span>
+        <div class="action-btns">
+          <button type="button" id="btnDsPrevPage" class="btn btn-xs">◀ Назад</button>
+          <button type="button" id="btnDsNextPage" class="btn btn-xs">Вперёд ▶</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- BOTTOM GRID: DOUBLED JUMP TABLE + LOG -->
+    <div class="grid-2">
+      <!-- DOUBLED DETERMINISTIC JUMP TABLE -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title">🦘 Таблица удвоенных детерминированных прыжков</div>
+          <span id="jumpTableSummary" class="badge badge-cyan">dᵢ = base · 2ⁱ</span>
+        </div>
+        <div class="table-wrap" style="max-height: 290px; overflow-y: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Формула</th>
+                <th>Длина прыжка dᵢ (HEX)</th>
+                <th>Точка Jᵢ = dᵢ·G (Compressed)</th>
+              </tr>
+            </thead>
+            <tbody id="jumpTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- CONSOLE LOG -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title">📟 Журнал событий CPU</div>
+          <button type="button" id="btnClearLog" class="btn btn-xs">Очистить</button>
+        </div>
+        <div id="logBox" class="log-box"></div>
+      </section>
+    </div>
+
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast"></div>
+
+  <script>
+    'use strict';
+
+    /* =====================================================================
+       1. PURE BIGINT SECP256K1 CRYPTOGRAPHY ENGINE
+       ===================================================================== */
+    const Secp = (() => {
+      const P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
+      const N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+      const Gx = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798n;
+      const Gy = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8n;
+      const SQRT_EXP = (P + 1n) >> 2n; // P ≡ 3 (mod 4)
+
+      function mod(a, m = P) {
+        const r = a % m;
+        return r >= 0n ? r : r + m;
+      }
+
+      function modPow(base, exp, m = P) {
+        let res = 1n;
+        let b = mod(base, m);
+        let e = exp;
+        while (e > 0n) {
+          if (e & 1n) res = (res * b) % m;
+          b = (b * b) % m;
+          e >>= 1n;
+        }
+        return res;
+      }
+
+      function modInv(a, m = P) {
+        let t = 0n, newT = 1n;
+        let r = m, newR = mod(a, m);
+        while (newR !== 0n) {
+          const q = r / newR;
+          [t, newT] = [newT, t - q * newT];
+          [r, newR] = [newR, r - q * newR];
+        }
+        if (r > 1n) throw new Error('Modular inverse does not exist');
+        return t < 0n ? t + m : t;
+      }
+
+      // Affine point doubling
+      function affineDouble(pt) {
+        if (!pt || pt.y === 0n) return null;
+        const lam = mod(3n * pt.x * pt.x * modInv(2n * pt.y, P), P);
+        const x3 = mod(lam * lam - 2n * pt.x, P);
+        const y3 = mod(lam * (pt.x - x3) - pt.y, P);
+        return { x: x3, y: y3 };
+      }
+
+      // Affine point addition
+      function affineAdd(p1, p2) {
+        if (!p1) return p2;
+        if (!p2) return p1;
+        if (p1.x === p2.x) {
+          if (p1.y === p2.y) return affineDouble(p1);
+          return null;
+        }
+        const lam = mod((p2.y - p1.y) * modInv(p2.x - p1.x, P), P);
+        const x3 = mod(lam * lam - p1.x - p2.x, P);
+        const y3 = mod(lam * (p1.x - x3) - p1.y, P);
+        return { x: x3, y: y3 };
+      }
+
+      // Jacobian coordinates for fast scalar multiplication
+      function jacDouble(p) {
+        if (!p || p.z === 0n || p.y === 0n) return null;
+        const { x, y, z } = p;
+        const y2 = (y * y) % P;
+        const s = (4n * x * y2) % P;
+        const m = (3n * x * x) % P;
+        const x3 = mod(m * m - 2n * s, P);
+        const y4 = (y2 * y2) % P;
+        const y3 = mod(m * (s - x3) - 8n * y4, P);
+        const z3 = (2n * y * z) % P;
+        return { x: x3, y: y3, z: z3 };
+      }
+
+      function jacAdd(p1, p2) {
+        if (!p1 || p1.z === 0n) return p2;
+        if (!p2 || p2.z === 0n) return p1;
+        const z1z1 = (p1.z * p1.z) % P;
+        const z2z2 = (p2.z * p2.z) % P;
+        const u1 = (p1.x * z2z2) % P;
+        const u2 = (p2.x * z1z1) % P;
+        const s1 = (p1.y * p2.z * z2z2) % P;
+        const s2 = (p2.y * p1.z * z1z1) % P;
+        const h = mod(u2 - u1, P);
+        const r = mod(s2 - s1, P);
+        if (h === 0n) {
+          if (r === 0n) return jacDouble(p1);
+          return null;
+        }
+        const hh = (h * h) % P;
+        const hhh = (h * hh) % P;
+        const v = (u1 * hh) % P;
+        const x3 = mod(r * r - hhh - 2n * v, P);
+        const y3 = mod(r * (v - x3) - s1 * hhh, P);
+        const z3 = (h * p1.z * p2.z) % P;
+        return { x: x3, y: y3, z: z3 };
+      }
+
+      function jacToAffine(p) {
+        if (!p || p.z === 0n) return null;
+        const zInv = modInv(p.z, P);
+        const zInv2 = (zInv * zInv) % P;
+        const zInv3 = (zInv2 * zInv) % P;
+        return {
+          x: (p.x * zInv2) % P,
+          y: (p.y * zInv3) % P
+        };
+      }
+
+      function scalarMult(k, basePt = { x: Gx, y: Gy }) {
+        let scalar = mod(k, N);
+        if (scalar === 0n) return null;
+        let result = null;
+        let addend = { x: basePt.x, y: basePt.y, z: 1n };
+        while (scalar > 0n) {
+          if (scalar & 1n) result = jacAdd(result, addend);
+          addend = jacDouble(addend);
+          scalar >>= 1n;
+        }
+        return jacToAffine(result);
+      }
+
+      function isOnCurve(pt) {
+        if (!pt) return false;
+        const lhs = mod(pt.y * pt.y, P);
+        const rhs = mod(pt.x * pt.x * pt.x + 7n, P);
+        return lhs === rhs;
+      }
+
+      function parsePubKey(hexStr) {
+        const clean = hexStr.trim().toLowerCase().replace(/^0x/, '');
+        if (!/^[0-9a-f]+$/.test(clean)) {
+          throw new Error('Ключ содержит недопустимые HEX-символы.');
+        }
+        if (clean.length === 66 && (clean.startsWith('02') || clean.startsWith('03'))) {
+          const prefix = clean.slice(0, 2);
+          const x = BigInt('0x' + clean.slice(2));
+          if (x >= P) throw new Error('Координата X выходит за пределы поля P.');
+          const y2 = mod(x * x * x + 7n, P);
+          let y = modPow(y2, SQRT_EXP, P);
+          if (mod(y * y, P) !== y2) throw new Error('Точка не лежит на кривой secp256k1.');
+          const isOdd = (y & 1n) === 1n;
+          if ((prefix === '03' && !isOdd) || (prefix === '02' && isOdd)) {
+            y = P - y;
+          }
+          return { x, y };
+        }
+        if (clean.length === 130 && clean.startsWith('04')) {
+          const x = BigInt('0x' + clean.slice(2, 66));
+          const y = BigInt('0x' + clean.slice(66, 130));
+          const pt = { x, y };
+          if (!isOnCurve(pt)) throw new Error('Несжатая точка не лежит на кривой secp256k1.');
+          return pt;
+        }
+        throw new Error('Ожидается 66 HEX-символов (02/03...) или 130 HEX-символов (04...).');
+      }
+
+      function compressPubKey(pt) {
+        const prefix = (pt.y & 1n) === 1n ? '03' : '02';
+        return prefix + pt.x.toString(16).padStart(64, '0');
+      }
+
+      function uncompressPubKey(pt) {
+        return '04' + pt.x.toString(16).padStart(64, '0') + pt.y.toString(16).padStart(64, '0');
+      }
+
+      return {
+        P, N, Gx, Gy,
+        mod, modPow, modInv,
+        affineAdd, affineDouble, scalarMult,
+        isOnCurve, parsePubKey, compressPubKey, uncompressPubKey
+      };
+    })();
+
+    /* =====================================================================
+       2. PURE JS SHA-256, RIPEMD-160 & BASE58CHECK (Bitcoin P2PKH)
+       ===================================================================== */
+    function hexToBytes(hex) {
+      const clean = hex.replace(/^0x/, '');
+      const out = new Uint8Array(clean.length / 2);
+      for (let i = 0; i < out.length; i++) {
+        out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+      }
+      return out;
+    }
+
+    const sha256 = (() => {
+      const K = new Uint32Array([
+        0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+        0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+        0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+        0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+        0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+        0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+        0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+        0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+      ]);
+      const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+
+      return function(bytes) {
+        const len = bytes.length;
+        const bitLen = len * 8;
+        const padLen = ((len + 9 + 63) & ~63);
+        const buf = new Uint8Array(padLen);
+        buf.set(bytes);
+        buf[len] = 0x80;
+        const view = new DataView(buf.buffer);
+        view.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false);
+        view.setUint32(padLen - 4, bitLen >>> 0, false);
+
+        let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+        let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+        const w = new Uint32Array(64);
+
+        for (let off = 0; off < padLen; off += 64) {
+          for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);
+          for (let i = 16; i < 64; i++) {
+            const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+            const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+            w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+          }
+          let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+          for (let i = 0; i < 64; i++) {
+            const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            const ch = (e & f) ^ (~e & g);
+            const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+            const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            const maj = (a & b) ^ (a & c) ^ (b & c);
+            const t2 = (S0 + maj) >>> 0;
+            h = g; g = f; f = e; e = (d + t1) >>> 0;
+            d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+          }
+          h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+          h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+        }
+        const out = new Uint8Array(32);
+        const ov = new DataView(out.buffer);
+        [h0, h1, h2, h3, h4, h5, h6, h7].forEach((v, i) => ov.setUint32(i * 4, v, false));
+        return out;
+      };
+    })();
+
+    const ripemd160 = (() => {
+      const r1 = [
+        0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,
+        7,4,13,1,10,6,15,3,12,0,9,5,2,14,11,8,
+        3,10,14,4,9,15,8,1,2,7,0,6,13,11,5,12,
+        1,9,11,10,0,8,12,4,13,3,7,15,14,5,6,2,
+        4,0,5,9,7,12,2,10,14,1,3,8,11,6,15,13
+      ];
+      const r2 = [
+        5,14,7,0,9,2,11,4,13,6,15,8,1,10,3,12,
+        6,11,3,7,0,13,5,10,14,15,8,12,4,9,1,2,
+        15,5,1,3,7,14,6,9,11,8,12,2,10,0,4,13,
+        8,6,4,1,3,11,15,0,5,12,2,13,9,7,10,14,
+        12,15,10,4,1,5,8,7,6,2,13,14,0,3,9,11
+      ];
+      const s1 = [
+        11,14,15,12,5,8,7,9,11,13,14,15,6,7,9,8,
+        7,6,8,13,11,9,7,15,7,12,15,9,11,7,13,12,
+        11,13,6,7,14,9,13,15,14,8,13,6,5,12,7,5,
+        11,12,14,15,14,15,9,8,9,14,5,6,8,6,5,12,
+        9,15,5,11,6,8,13,12,5,12,13,14,11,8,5,6
+      ];
+      const s2 = [
+        8,9,9,11,13,15,15,5,7,7,8,11,14,14,12,6,
+        9,13,15,7,12,8,9,11,7,7,12,7,6,15,13,11,
+        9,7,15,11,8,6,6,14,12,13,5,14,13,13,7,5,
+        15,5,8,11,14,14,6,14,6,9,12,9,12,5,15,8,
+        8,5,12,9,12,5,14,6,8,13,6,5,15,13,11,11
+      ];
+      const K1 = [0x00000000, 0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xa953fd4e];
+      const K2 = [0x50a28be6, 0x5c4dd124, 0x6d703ef3, 0x7a6d76e9, 0x00000000];
+      const rotl = (x, n) => ((x << n) | (x >>> (32 - n))) >>> 0;
+
+      function f(j, x, y, z) {
+        if (j < 16) return (x ^ y ^ z) >>> 0;
+        if (j < 32) return ((x & y) | (~x & z)) >>> 0;
+        if (j < 48) return ((x | ~y) ^ z) >>> 0;
+        if (j < 64) return ((x & z) | (y & ~z)) >>> 0;
+        return (x ^ (y | ~z)) >>> 0;
+      }
+
+      return function(bytes) {
+        const len = bytes.length;
+        const bitLen = len * 8;
+        const padLen = ((len + 9 + 63) & ~63);
+        const buf = new Uint8Array(padLen);
+        buf.set(bytes);
+        buf[len] = 0x80;
+        const view = new DataView(buf.buffer);
+        view.setUint32(padLen - 8, bitLen >>> 0, true);
+        view.setUint32(padLen - 4, Math.floor(bitLen / 0x100000000), true);
+
+        let h0 = 0x67452301, h1 = 0xefcdab89, h2 = 0x98badcfe, h3 = 0x10325476, h4 = 0xc3d2e1f0;
+        const X = new Uint32Array(16);
+
+        for (let off = 0; off < padLen; off += 64) {
+          for (let i = 0; i < 16; i++) X[i] = view.getUint32(off + i * 4, true);
+          let al = h0, bl = h1, cl = h2, dl = h3, el = h4;
+          let ar = h0, br = h1, cr = h2, dr = h3, er = h4;
+
+          for (let j = 0; j < 80; j++) {
+            const rnd = (j / 16) | 0;
+            let t = (al + f(j, bl, cl, dl) + X[r1[j]] + K1[rnd]) >>> 0;
+            t = (rotl(t, s1[j]) + el) >>> 0;
+            al = el; el = dl; dl = rotl(cl, 10); cl = bl; bl = t;
+
+            t = (ar + f(79 - j, br, cr, dr) + X[r2[j]] + K2[rnd]) >>> 0;
+            t = (rotl(t, s2[j]) + er) >>> 0;
+            ar = er; er = dr; dr = rotl(cr, 10); cr = br; br = t;
+          }
+          const t = (h1 + cl + dr) >>> 0;
+          h1 = (h2 + dl + er) >>> 0;
+          h2 = (h3 + el + ar) >>> 0;
+          h3 = (h4 + al + br) >>> 0;
+          h4 = (h0 + bl + cr) >>> 0;
+          h0 = t;
+        }
+        const out = new Uint8Array(20);
+        const ov = new DataView(out.buffer);
+        [h0, h1, h2, h3, h4].forEach((v, i) => ov.setUint32(i * 4, v, true));
+        return out;
+      };
+    })();
+
+    const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+    function base58CheckEncode(versionByte, payload20) {
+      const data = new Uint8Array(1 + payload20.length + 4);
+      data[0] = versionByte;
+      data.set(payload20, 1);
+      const chk = sha256(sha256(data.subarray(0, 1 + payload20.length)));
+      data.set(chk.subarray(0, 4), 1 + payload20.length);
+
+      let num = 0n;
+      for (const b of data) num = (num << 8n) + BigInt(b);
+      let str = '';
+      while (num > 0n) {
+        const rem = Number(num % 58n);
+        num /= 58n;
+        str = BASE58_ALPHABET[rem] + str;
+      }
+      for (const b of data) {
+        if (b === 0) str = '1' + str;
+        else break;
+      }
+      return str;
+    }
+
+    function pubKeyToP2PKH(pubKeyHex) {
+      const h160 = ripemd160(sha256(hexToBytes(pubKeyHex)));
+      return base58CheckEncode(0x00, h160);
+    }
+
+    /* =====================================================================
+       3. APPLICATION STATE & DOM REFERENCES
+       ===================================================================== */
+    const state = {
+      targetPubKeyHex: '',
+      targetPoint: null,
+      targetAddress: '',
+      dataset: [],
+      datasetMeta: null,
+      selectedSegment: null,
+      isGeneratingDataset: false,
+      cancelDatasetGen: false,
+      dsPage: 1,
+      dsPageSize: 100,
+      jumpTable: [],
+      running: false,
+      workers: [],
+      dpTable: new Map(),
+      tameDpCount: 0,
+      wildDpCount: 0,
+      totalJumps: 0,
+      startTime: 0,
+      timerId: null,
+      foundKeyHex: ''
+    };
+
+    const el = {
+      btnSelfTest: document.getElementById('btnSelfTest'),
+      btnStartKangaroo: document.getElementById('btnStartKangaroo'),
+      btnStopKangaroo: document.getElementById('btnStopKangaroo'),
+      foundBanner: document.getElementById('foundBanner'),
+      foundPrivHex: document.getElementById('foundPrivHex'),
+      foundPubHex: document.getElementById('foundPubHex'),
+      foundAddress: document.getElementById('foundAddress'),
+      btnCopyFoundKey: document.getElementById('btnCopyFoundKey'),
+      targetPubKeyInput: document.getElementById('targetPubKeyInput'),
+      btnValidateTarget: document.getElementById('btnValidateTarget'),
+      targetStatusBadge: document.getElementById('targetStatusBadge'),
+      targetAddrOut: document.getElementById('targetAddrOut'),
+      targetXOut: document.getElementById('targetXOut'),
+      targetYOut: document.getElementById('targetYOut'),
+      engineStateBadge: document.getElementById('engineStateBadge'),
+      threadsInput: document.getElementById('threadsInput'),
+      herdSizeInput: document.getElementById('herdSizeInput'),
+      dpBitsInput: document.getElementById('dpBitsInput'),
+      jumpCountSelect: document.getElementById('jumpCountSelect'),
+      baseJumpInput: document.getElementById('baseJumpInput'),
+      segmentBanner: document.getElementById('segmentBanner'),
+      activeRangeText: document.getElementById('activeRangeText'),
+      btnResetSegment: document.getElementById('btnResetSegment'),
+      metricSpeed: document.getElementById('metricSpeed'),
+      metricJumps: document.getElementById('metricJumps'),
+      metricDps: document.getElementById('metricDps'),
+      metricTameWild: document.getElementById('metricTameWild'),
+      metricTime: document.getElementById('metricTime'),
+      datasetCardTitle: document.getElementById('datasetCardTitle'),
+      btnGenDataset: document.getElementById('btnGenDataset'),
+      btnExportJson: document.getElementById('btnExportJson'),
+      btnExportCsv: document.getElementById('btnExportCsv'),
+      dsBitsInput: document.getElementById('dsBitsInput'),
+      dsStartHexInput: document.getElementById('dsStartHexInput'),
+      dsEndHexInput: document.getElementById('dsEndHexInput'),
+      dsPartsInput: document.getElementById('dsPartsInput'),
+      dsModeSelect: document.getElementById('dsModeSelect'),
+      dsOffsetInput: document.getElementById('dsOffsetInput'),
+      dsShowUncompressed: document.getElementById('dsShowUncompressed'),
+      dsManualKeyInput: document.getElementById('dsManualKeyInput'),
+      btnAddManualKey: document.getElementById('btnAddManualKey'),
+      dsProgressWrap: document.getElementById('dsProgressWrap'),
+      dsProgressText: document.getElementById('dsProgressText'),
+      dsProgressPct: document.getElementById('dsProgressPct'),
+      dsProgressFill: document.getElementById('dsProgressFill'),
+      btnCancelDataset: document.getElementById('btnCancelDataset'),
+      datasetTableBody: document.getElementById('datasetTableBody'),
+      dsPaginationBar: document.getElementById('dsPaginationBar'),
+      dsPageInfo: document.getElementById('dsPageInfo'),
+      btnDsPrevPage: document.getElementById('btnDsPrevPage'),
+      btnDsNextPage: document.getElementById('btnDsNextPage'),
+      jumpTableSummary: document.getElementById('jumpTableSummary'),
+      jumpTableBody: document.getElementById('jumpTableBody'),
+      logBox: document.getElementById('logBox'),
+      btnClearLog: document.getElementById('btnClearLog'),
+      toast: document.getElementById('toast')
+    };
+
+    /* =====================================================================
+       4. UTILITIES (Logging, Formatting, Clipboard, Random BigInt)
+       ===================================================================== */
+    let toastTimer = null;
+    function showToast(msg) {
+      el.toast.textContent = msg;
+      el.toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.toast.classList.remove('show'), 2600);
+    }
+
+    function copyText(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Скопировано в буфер обмена');
+      } catch (err) {
+        showToast('Не удалось скопировать');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function formatNumber(n) {
+      return Number(n).toLocaleString('ru-RU');
+    }
+
+    function formatTime(ms) {
+      const sec = Math.floor(ms / 1000);
+      const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    function log(msg, level = 'info') {
+      const now = new Date();
+      const ts = now.toTimeString().slice(0, 8);
+      const div = document.createElement('div');
+      div.className = `log-line log-${level}`;
+      div.innerHTML = `<span class="log-time">[${ts}]</span>${escapeHtml(msg)}`;
+      el.logBox.appendChild(div);
+      if (el.logBox.children.length > 300) {
+        el.logBox.removeChild(el.logBox.firstChild);
+      }
+      el.logBox.scrollTop = el.logBox.scrollHeight;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function parseHexBigInt(str, fallback = null) {
+      const clean = (str || '').trim().toLowerCase().replace(/^0x/, '');
+      if (!clean) {
+        if (fallback !== null) return fallback;
+        throw new Error('Пустое HEX-значение.');
+      }
+      if (!/^[0-9a-f]+$/.test(clean)) {
+        throw new Error(`Некорректный HEX: "${str}"`);
+      }
+      return BigInt('0x' + clean);
+    }
+
+    function randomBigIntBelow(maxBigInt) {
+      if (maxBigInt <= 1n) return 0n;
+      const bitLen = maxBigInt.toString(2).length;
+      const byteLen = Math.ceil(bitLen / 8);
+      const buf = new Uint8Array(byteLen);
+      const mask = (1n << BigInt(bitLen)) - 1n;
+      while (true) {
+        crypto.getRandomValues(buf);
+        let val = 0n;
+        for (const b of buf) val = (val << 8n) | BigInt(b);
+        val &= mask;
+        if (val < maxBigInt) return val;
+      }
+    }
+
+    /* =====================================================================
+       5. TARGET VALIDATION & DOUBLED JUMP TABLE
+       ===================================================================== */
+    function validateTargetKey(silent = false) {
+      const raw = el.targetPubKeyInput.value.trim();
+      try {
+        const pt = Secp.parsePubKey(raw);
+        const compHex = Secp.compressPubKey(pt);
+        const addr = pubKeyToP2PKH(compHex);
+        state.targetPoint = pt;
+        state.targetPubKeyHex = compHex;
+        state.targetAddress = addr;
+
+        el.targetStatusBadge.className = 'badge badge-emerald';
+        el.targetStatusBadge.textContent = '✓ Валиден (secp256k1)';
+        el.targetAddrOut.textContent = addr;
+        el.targetXOut.textContent = '0x' + pt.x.toString(16).padStart(64, '0');
+        el.targetYOut.textContent = '0x' + pt.y.toString(16).padStart(64, '0');
+
+        if (!silent) log(`Целевой ключ проверен: ${addr}`, 'ok');
+        return true;
+      } catch (err) {
+        state.targetPoint = null;
+        el.targetStatusBadge.className = 'badge badge-rose';
+        el.targetStatusBadge.textContent = '✕ Ошибка ключа';
+        el.targetAddrOut.textContent = '—';
+        el.targetXOut.textContent = err.message;
+        el.targetYOut.textContent = '—';
+        if (!silent) log(`Ошибка целевого ключа: ${err.message}`, 'err');
+        return false;
+      }
+    }
+
+    function buildJumpTable() {
+      const count = parseInt(el.jumpCountSelect.value, 10) || 32;
+      let baseJump = 1n;
+      try {
+        baseJump = parseHexBigInt(el.baseJumpInput.value, 1n);
+        if (baseJump <= 0n) baseJump = 1n;
+      } catch (_) {
+        baseJump = 1n;
+      }
+
+      const table = [];
+      let curDist = baseJump;
+      let curPt = Secp.scalarMult(curDist);
+
+      for (let i = 0; i < count; i++) {
+        table.push({
+          idx: i,
+          dist: curDist,
+          distHex: '0x' + curDist.toString(16),
+          pt: curPt,
+          pubHex: Secp.compressPubKey(curPt)
+        });
+        curDist = curDist << 1n; // Удвоенный детерминированный прыжок: d_{i+1} = 2 * d_i
+        curPt = Secp.affineDouble(curPt);
+      }
+
+      state.jumpTable = table;
+      el.jumpTableSummary.textContent = `M=${count}, dᵢ = 0x${baseJump.toString(16)} · 2ⁱ`;
+
+      el.jumpTableBody.innerHTML = table.map(j => `
+        <tr>
+          <td class="mono" style="color: var(--text-muted);">${j.idx}</td>
+          <td class="mono" style="color: var(--accent-amber);">base · 2<sup>${j.idx}</sup></td>
+          <td class="mono" style="color: var(--accent-cyan);">${j.distHex}</td>
+          <td class="mono">${j.pubHex.slice(0, 24)}…${j.pubHex.slice(-10)}</td>
+        </tr>
+      `).join('');
+    }
+
+    /* =====================================================================
+       6. CUSTOMIZABLE DATASET GENERATOR (UNLIMITED PARTS N)
+       ===================================================================== */
+    function syncRangeFromBits() {
+      let bits = parseInt(el.dsBitsInput.value, 10);
+      if (!Number.isFinite(bits) || bits < 20) bits = 20;
+      if (bits > 256) bits = 256;
+      el.dsBitsInput.value = bits;
+
+      const start = 1n << BigInt(bits - 1);
+      const end = (1n << BigInt(bits)) - 1n;
+      el.dsStartHexInput.value = '0x' + start.toString(16);
+      el.dsEndHexInput.value = '0x' + end.toString(16);
+    }
+
+    function updatePresetButtons(parts) {
+      document.querySelectorAll('.btn-preset').forEach(btn => {
+        const p = parseInt(btn.dataset.parts, 10);
+        btn.classList.toggle('active', p === parts);
+      });
+    }
+
+    function buildDatasetRowObject(label, pos, privBigInt, segStart, segEnd, padLen, precomputedPt = null) {
+      const priv = Secp.mod(privBigInt, Secp.N);
+      const pt = precomputedPt || Secp.scalarMult(priv);
+      const pubHex = Secp.compressPubKey(pt);
+      const pubUncompHex = Secp.uncompressPubKey(pt);
+      const addr = pubKeyToP2PKH(pubHex);
+      const addrUncomp = pubKeyToP2PKH(pubUncompHex);
+      return {
+        label,
+        pos,
+        privHex: priv.toString(16).padStart(padLen, '0'),
+        privBigInt: priv,
+        segStart: segStart !== null ? segStart : priv,
+        segEnd: segEnd !== null ? segEnd : priv,
+        pubHex,
+        pubUncompHex,
+        xHex: pt.x.toString(16).padStart(64, '0'),
+        yHex: pt.y.toString(16).padStart(64, '0'),
+        address: addr,
+        addressUncomp: addrUncomp
+      };
+    }
+
+    function renderDatasetTable() {
+      const showUncomp = el.dsShowUncompressed.checked;
+      const total = state.dataset.length;
+
+      if (total === 0) {
+        el.dsPaginationBar.classList.remove('visible');
+        el.datasetTableBody.innerHTML = `
+          <tr>
+            <td colspan="6" style="text-align: center; color: var(--text-dim);">
+              Нет точек в датасете. Нажмите «Сгенерировать датасет».
+            </td>
+          </tr>`;
+        return;
+      }
+
+      const totalPages = Math.max(1, Math.ceil(total / state.dsPageSize));
+      if (state.dsPage > totalPages) state.dsPage = totalPages;
+      if (state.dsPage < 1) state.dsPage = 1;
+
+      const startIdx = (state.dsPage - 1) * state.dsPageSize;
+      const endIdx = Math.min(startIdx + state.dsPageSize, total);
+      const visibleRows = state.dataset.slice(startIdx, endIdx);
+
+      if (total > state.dsPageSize) {
+        el.dsPaginationBar.classList.add('visible');
+        el.dsPageInfo.textContent = `Страница ${state.dsPage} из ${totalPages} (показаны ${startIdx + 1}–${endIdx} из ${formatNumber(total)})`;
+        el.btnDsPrevPage.disabled = state.dsPage <= 1;
+        el.btnDsNextPage.disabled = state.dsPage >= totalPages;
+      } else {
+        el.dsPaginationBar.classList.remove('visible');
+      }
+
+      el.datasetTableBody.innerHTML = visibleRows.map((row, localIdx) => {
+        const idx = startIdx + localIdx;
+        const pubCell = showUncomp
+          ? `<div class="mono" title="Compressed">${row.pubHex}</div><div class="mono" style="font-size:0.72rem; color:var(--text-dim); margin-top:3px;" title="Uncompressed">${row.pubUncompHex.slice(0, 34)}…${row.pubUncompHex.slice(-12)}</div>`
+          : `<div class="mono">${row.pubHex}</div>`;
+        const addrCell = showUncomp
+          ? `<div class="mono" style="color: var(--accent-emerald); font-weight: 600;">${row.address}</div><div class="mono" style="font-size:0.74rem; color:var(--text-muted); margin-top:2px;">(U) ${row.addressUncomp}</div>`
+          : `<div class="mono" style="color: var(--accent-emerald); font-weight: 600;">${row.address}</div>`;
+
+        return `
+          <tr>
+            <td><span class="badge badge-amber">${escapeHtml(row.label)}</span></td>
+            <td style="color: var(--text-muted);">${escapeHtml(row.pos)}</td>
+            <td class="mono" style="color: var(--accent-cyan);">0x${row.privHex}</td>
+            <td>${pubCell}</td>
+            <td>${addrCell}</td>
+            <td>
+              <div class="action-btns">
+                <button type="button" class="btn btn-xs" onclick="window.dsSelectTarget(${idx})" title="Взять публичный ключ как цель">🎯 Цель</button>
+                <button type="button" class="btn btn-xs" onclick="window.dsSelectSegment(${idx})" title="Ограничить поиск Кенгуру этим сегментом">🔍 Сегмент</button>
+                <button type="button" class="btn btn-xs" onclick="window.dsCopyRow(${idx})" title="Копировать ключ и адрес">📋</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function generateCustomDataset() {
+      if (state.isGeneratingDataset) return;
+
+      let start, end, offset;
+      try {
+        start = parseHexBigInt(el.dsStartHexInput.value);
+        end = parseHexBigInt(el.dsEndHexInput.value);
+        offset = parseHexBigInt(el.dsOffsetInput.value, 0n);
+      } catch (err) {
+        log(err.message, 'err');
+        showToast(err.message);
+        return;
+      }
+
+      if (start <= 0n || end <= start || end >= Secp.N) {
+        const msg = 'Некорректные границы диапазона: требуется 0 < Start < End < N.';
+        log(msg, 'err');
+        showToast(msg);
+        return;
+      }
+
+      const rawParts = parseInt(el.dsPartsInput.value, 10);
+      const parts = Number.isFinite(rawParts) && rawParts >= 1 ? rawParts : 4;
+      const rangeSize = end - start + 1n;
+
+      if (BigInt(parts) > rangeSize) {
+        const msg = 'Количество частей N превышает размер выбранного диапазона.';
+        log(msg, 'err');
+        showToast(msg);
+        return;
+      }
+
+      el.dsPartsInput.value = parts;
+      updatePresetButtons(parts);
+
+      const mode = el.dsModeSelect.value;
+      const bits = parseInt(el.dsBitsInput.value, 10) || end.toString(2).length;
+      const padLen = Math.max(8, end.toString(16).length);
+      const step = rangeSize / BigInt(parts);
+      const totalPoints = mode === 'bounds' ? parts + 1 : parts;
+
+      state.isGeneratingDataset = true;
+      state.cancelDatasetGen = false;
+      el.btnGenDataset.disabled = true;
+      el.dsProgressWrap.classList.add('visible');
+      el.dsProgressFill.style.width = '0%';
+      el.dsProgressPct.textContent = '0%';
+      el.dsProgressText.textContent = `Расчёт ${formatNumber(totalPoints)} точек secp256k1...`;
+
+      const result = [];
+      const isLinear = (mode === 'bounds' || mode === 'starts' || mode === 'centers');
+      const halfStep = step >> 1n;
+
+      // Инкрементальное сложение на кривой (+ stepPt) для ускорения больших датасетов
+      const stepPt = (isLinear && totalPoints > 1) ? Secp.scalarMult(step) : null;
+      let currentPt = null;
+      const CHUNK = isLinear ? 50 : 8;
+
+      for (let k = 0; k < totalPoints; k++) {
+        if (state.cancelDatasetGen) {
+          log(`Генерация датасета отменена на ${result.length} из ${totalPoints} точек.`, 'warn');
+          showToast('Генерация отменена');
+          break;
+        }
+
+        let label, pos, priv, segStart, segEnd, pt;
+
+        if (mode === 'bounds') {
+          const isLast = (k === parts);
+          const baseVal = isLast ? end : start + BigInt(k) * step;
+          const pct = Math.round((k / parts) * 100);
+          segStart = (isLast ? start + BigInt(parts - 1) * step : baseVal) + offset;
+          segEnd = (isLast ? end : (k === parts - 1 ? end : start + BigInt(k + 1) * step)) + offset;
+          priv = baseVal + offset;
+          label = `P${k + 1} (${pct}%)`;
+          pos = k === 0 ? 'Start' : (isLast ? 'End' : `Start + ${k}/${parts}`);
+
+          if (k === 0 || isLast) {
+            pt = Secp.scalarMult(priv);
+            currentPt = pt;
+          } else {
+            currentPt = Secp.affineAdd(currentPt, stepPt);
+            pt = currentPt;
+          }
+        } else if (mode === 'starts') {
+          const baseVal = start + BigInt(k) * step;
+          segStart = baseVal + offset;
+          segEnd = (k === parts - 1 ? end : start + BigInt(k + 1) * step) + offset;
+          priv = baseVal + offset;
+          const pct = Math.round((k / parts) * 100);
+          label = `S${k + 1} (${pct}%)`;
+          pos = `Начало ${k + 1}/${parts}`;
+
+          if (k === 0) currentPt = Secp.scalarMult(priv);
+          else currentPt = Secp.affineAdd(currentPt, stepPt);
+          pt = currentPt;
+        } else if (mode === 'centers') {
+          const baseSegStart = start + BigInt(k) * step;
+          const baseSegEnd = k === parts - 1 ? end : start + BigInt(k + 1) * step;
+          priv = baseSegStart + halfStep + offset;
+          segStart = baseSegStart + offset;
+          segEnd = baseSegEnd + offset;
+          label = `C${k + 1}`;
+          pos = `Центр ${k + 1}/${parts}`;
+
+          if (k === 0) currentPt = Secp.scalarMult(priv);
+          else currentPt = Secp.affineAdd(currentPt, stepPt);
+          pt = currentPt;
+        } else {
+          const baseSegStart = start + BigInt(k) * step;
+          const baseSegEnd = k === parts - 1 ? end : start + BigInt(k + 1) * step;
+          const rnd = randomBigIntBelow(baseSegEnd - baseSegStart + 1n);
+          priv = baseSegStart + rnd + offset;
+          segStart = baseSegStart + offset;
+          segEnd = baseSegEnd + offset;
+          label = `R${k + 1}`;
+          pos = `Случайная в ${k + 1}/${parts}`;
+          pt = Secp.scalarMult(priv);
+        }
+
+        result.push(buildDatasetRowObject(label, pos, priv, segStart, segEnd, padLen, pt));
+
+        if ((k + 1) % CHUNK === 0 || k === totalPoints - 1) {
+          const done = k + 1;
+          const pct = Math.round((done / totalPoints) * 100);
+          el.dsProgressFill.style.width = pct + '%';
+          el.dsProgressPct.textContent = `${pct}% (${formatNumber(done)}/${formatNumber(totalPoints)})`;
+          await new Promise(r => setTimeout(r, 0));
+        }
+      }
+
+      state.dataset = result;
+      state.dsPage = 1;
+      state.datasetMeta = {
+        bits,
+        startHex: '0x' + start.toString(16),
+        endHex: '0x' + end.toString(16),
+        parts,
+        mode,
+        offsetHex: '0x' + offset.toString(16),
+        generatedAt: new Date().toISOString()
+      };
+
+      el.datasetCardTitle.textContent = `🗂️ Настраиваемый датасет (1/${formatNumber(parts)} от ${bits}-bit, точек: ${formatNumber(result.length)})`;
+      renderDatasetTable();
+
+      state.isGeneratingDataset = false;
+      el.btnGenDataset.disabled = false;
+      el.btnExportJson.disabled = result.length === 0;
+      el.btnExportCsv.disabled = result.length === 0;
+      setTimeout(() => el.dsProgressWrap.classList.remove('visible'), 350);
+
+      if (!state.cancelDatasetGen) {
+        log(`Датасет сгенерирован: 1/${formatNumber(parts)}, режим "${mode}", точек: ${formatNumber(result.length)}.`, 'ok');
+      }
+    }
+
+    function addManualKeyToDataset() {
+      try {
+        const priv = parseHexBigInt(el.dsManualKeyInput.value);
+        if (priv <= 0n || priv >= Secp.N) throw new Error('Ключ вне диапазона [1, N-1].');
+        const padLen = Math.max(8, priv.toString(16).length);
+        const row = buildDatasetRowObject(`M${state.dataset.length + 1}`, 'Ручной ввод', priv, priv, priv, padLen);
+        state.dataset.unshift(row);
+        state.dsPage = 1;
+        renderDatasetTable();
+        el.btnExportJson.disabled = false;
+        el.btnExportCsv.disabled = false;
+        el.dsManualKeyInput.value = '';
+        log(`Добавлен ручной ключ 0x${row.privHex} (${row.address})`, 'ok');
+        showToast('Ключ добавлен в датасет');
+      } catch (err) {
+        log(err.message, 'err');
+        showToast(err.message);
+      }
+    }
+
+    function clearSelectedSegment() {
+      state.selectedSegment = null;
+      el.segmentBanner.classList.remove('visible');
+      el.activeRangeText.textContent = 'Весь диапазон';
+      log('Сегмент сброшен: поиск по полному диапазону.', 'info');
+    }
+
+    window.dsSelectTarget = function(idx) {
+      const row = state.dataset[idx];
+      if (!row) return;
+      el.targetPubKeyInput.value = row.pubHex;
+      validateTargetKey();
+      showToast(`Цель установлена: ${row.label}`);
+    };
+
+    window.dsSelectSegment = function(idx) {
+      const row = state.dataset[idx];
+      if (!row) return;
+      state.selectedSegment = {
+        label: row.label,
+        start: row.segStart,
+        end: row.segEnd
+      };
+      el.segmentBanner.classList.add('visible');
+      el.activeRangeText.textContent = `${row.label}: [0x${row.segStart.toString(16)} .. 0x${row.segEnd.toString(16)}]`;
+      log(`Выбран сегмент ${row.label} для поиска Кенгуру.`, 'info');
+      showToast(`Выбран сегмент ${row.label}`);
+    };
+
+    window.dsCopyRow = function(idx) {
+      const row = state.dataset[idx];
+      if (!row) return;
+      copyText(`Label: ${row.label}\nPriv: 0x${row.privHex}\nPub: ${row.pubHex}\nAddr: ${row.address}`);
+    };
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function exportDatasetJson() {
+      if (!state.dataset.length) return;
+      const payload = {
+        meta: state.datasetMeta,
+        points: state.dataset.map(r => ({
+          label: r.label,
+          position: r.pos,
+          privHex: '0x' + r.privHex,
+          pubCompressed: r.pubHex,
+          pubUncompressed: r.pubUncompHex,
+          addressCompressed: r.address,
+          addressUncompressed: r.addressUncomp
+        }))
+      };
+      downloadFile(`kangaroo_dataset_1of${state.datasetMeta?.parts || 4}.json`, JSON.stringify(payload, null, 2), 'application/json');
+      showToast('JSON экспортирован');
+    }
+
+    function exportDatasetCsv() {
+      if (!state.dataset.length) return;
+      const header = 'label,position,priv_hex,pub_compressed,address_compressed,address_uncompressed\n';
+      const rows = state.dataset.map(r =>
+        `"${r.label}","${r.pos}","0x${r.privHex}","${r.pubHex}","${r.address}","${r.addressUncomp}"`
+      ).join('\n');
+      downloadFile(`kangaroo_dataset_1of${state.datasetMeta?.parts || 4}.csv`, header + rows, 'text/csv;charset=utf-8');
+      showToast('CSV экспортирован');
+    }
+
+    /* =====================================================================
+       7. MULTI-THREADED WEB WORKER KANGAROO ENGINE (Montgomery Batch Inv)
+       ===================================================================== */
+    function createKangarooWorkerCode() {
+      return `
+        'use strict';
+        const P = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2Fn;
+        const N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141n;
+
+        function mod(a, m = P) {
+          const r = a % m;
+          return r >= 0n ? r : r + m;
+        }
+
+        function modInv(a, m = P) {
+          let t = 0n, newT = 1n;
+          let r = m, newR = mod(a, m);
+          while (newR !== 0n) {
+            const q = r / newR;
+            const tmpT = newT; newT = t - q * newT; t = tmpT;
+            const tmpR = newR; newR = r - q * newR; r = tmpR;
+          }
+          return t < 0n ? t + m : t;
+        }
+
+        function affineAdd(x1, y1, x2, y2) {
+          if (x1 === x2) {
+            if (y1 === y2) {
+              const lam = mod(3n * x1 * x1 * modInv(2n * y1, P), P);
+              const x3 = mod(lam * lam - 2n * x1, P);
+              const y3 = mod(lam * (x1 - x3) - y1, P);
+              return [x3, y3];
+            }
+            return [x2, y2];
+          }
+          const lam = mod((y2 - y1) * modInv(x2 - x1, P), P);
+          const x3 = mod(lam * lam - x1 - x2, P);
+          const y3 = mod(lam * (x1 - x3) - y1, P);
+          return [x3, y3];
+        }
+
+        let running = false;
+
+        self.onmessage = function(e) {
+          const msg = e.data;
+          if (msg.cmd === 'stop') {
+            running = false;
+            return;
+          }
+          if (msg.cmd === 'start') {
+            running = true;
+            const workerId = msg.workerId;
+            const dpMask = BigInt(msg.dpMaskHex);
+            const jumpMask = BigInt(msg.jumps.length - 1);
+            const jumps = msg.jumps.map(j => ({
+              d: BigInt(j.d),
+              x: BigInt(j.x),
+              y: BigInt(j.y)
+            }));
+
+            const K = msg.kangaroos.length;
+            const kType = new Uint8Array(K);
+            const kX = new Array(K);
+            const kY = new Array(K);
+            const kDist = new Array(K);
+
+            for (let i = 0; i < K; i++) {
+              kType[i] = msg.kangaroos[i].type; // 0 = Tame, 1 = Wild
+              kX[i] = BigInt(msg.kangaroos[i].x);
+              kY[i] = BigInt(msg.kangaroos[i].y);
+              kDist[i] = BigInt(msg.kangaroos[i].dist);
+            }
+
+            const jIdx = new Uint16Array(K);
+            const dx = new Array(K);
+            const prod = new Array(K);
+            const BATCH_STEPS = 40;
+
+            function stepLoop() {
+              if (!running) return;
+              const dps = [];
+
+              for (let s = 0; s < BATCH_STEPS; s++) {
+                // 1. Выбираем детерминированный прыжок и вычисляем dx = Jx - Px
+                let acc = 1n;
+                for (let i = 0; i < K; i++) {
+                  const idx = Number(kX[i] & jumpMask);
+                  jIdx[i] = idx;
+                  const diff = mod(jumps[idx].x - kX[i], P);
+                  dx[i] = diff;
+                  if (diff !== 0n) {
+                    acc = (acc * diff) % P;
+                  }
+                  prod[i] = acc;
+                }
+
+                // 2. Пакетная инверсия Монтгомери (один modInv на всю пачку кенгуру)
+                let invAcc = modInv(acc, P);
+
+                for (let i = K - 1; i >= 0; i--) {
+                  const idx = jIdx[i];
+                  const j = jumps[idx];
+
+                  if (dx[i] === 0n) {
+                    const [nx, ny] = affineAdd(kX[i], kY[i], j.x, j.y);
+                    kX[i] = nx;
+                    kY[i] = ny;
+                  } else {
+                    const prevProd = i > 0 ? prod[i - 1] : 1n;
+                    const invDx = (invAcc * prevProd) % P;
+                    invAcc = (invAcc * dx[i]) % P;
+
+                    const lam = mod((j.y - kY[i]) * invDx, P);
+                    const x3 = mod(lam * lam - kX[i] - j.x, P);
+                    const y3 = mod(lam * (kX[i] - x3) - kY[i], P);
+                    kX[i] = x3;
+                    kY[i] = y3;
+                  }
+
+                  kDist[i] += j.d;
+
+                  // 3. Проверка Distinguished Point (DP)
+                  if ((kX[i] & dpMask) === 0n) {
+                    dps.push({
+                      xHex: kX[i].toString(16),
+                      type: kType[i],
+                      distHex: kDist[i].toString(16)
+                    });
+                  }
+                }
+              }
+
+              self.postMessage({
+                workerId,
+                jumpsDone: K * BATCH_STEPS,
+                dps
+              });
+
+              if (running) setTimeout(stepLoop, 0);
+            }
+
+            stepLoop();
+          }
+        };
+      `;
+    }
+
+    function stopKangarooEngine(reason = 'Остановлен пользователем') {
+      state.running = false;
+      for (const w of state.workers) {
+        try {
+          w.postMessage({ cmd: 'stop' });
+          w.terminate();
+        } catch (_) {}
+      }
+      state.workers = [];
+      if (state.timerId) {
+        clearInterval(state.timerId);
+        state.timerId = null;
+      }
+      el.btnStartKangaroo.disabled = false;
+      el.btnStopKangaroo.disabled = true;
+      el.btnSelfTest.disabled = false;
+      el.engineStateBadge.className = 'badge badge-amber';
+      el.engineStateBadge.textContent = 'Остановлен';
+      if (reason) log(reason, 'warn');
+    }
+
+    function startKangarooEngine(customRange = null) {
+      if (state.running) return;
+      if (!validateTargetKey(true)) {
+        showToast('Сначала укажите валидный целевой публичный ключ');
+        return;
+      }
+
+      buildJumpTable();
+      el.foundBanner.classList.remove('visible');
+
+      let rangeStart, rangeEnd;
+      if (customRange) {
+        rangeStart = customRange.start;
+        rangeEnd = customRange.end;
+      } else if (state.selectedSegment) {
+        rangeStart = state.selectedSegment.start;
+        rangeEnd = state.selectedSegment.end;
+      } else {
+        try {
+          rangeStart = parseHexBigInt(el.dsStartHexInput.value);
+          rangeEnd = parseHexBigInt(el.dsEndHexInput.value);
+        } catch (err) {
+          log(err.message, 'err');
+          return;
+        }
+      }
+
+      const rangeWidth = rangeEnd - rangeStart;
+      if (rangeWidth <= 0n) {
+        log('Некорректный диапазон поиска.', 'err');
+        return;
+      }
+
+      const threads = Math.max(1, Math.min(64, parseInt(el.threadsInput.value, 10) || 4));
+      const herdPerThread = Math.max(2, Math.min(1024, parseInt(el.herdSizeInput.value, 10) || 64));
+      const dpBits = Math.max(4, Math.min(48, parseInt(el.dpBitsInput.value, 10) || 12));
+      const dpMask = (1n << BigInt(dpBits)) - 1n;
+
+      state.running = true;
+      state.dpTable.clear();
+      state.tameDpCount = 0;
+      state.wildDpCount = 0;
+      state.totalJumps = 0;
+      state.startTime = performance.now();
+
+      el.btnStartKangaroo.disabled = true;
+      el.btnStopKangaroo.disabled = false;
+      el.btnSelfTest.disabled = true;
+      el.engineStateBadge.className = 'badge badge-emerald';
+      el.engineStateBadge.textContent = `Работает (${threads} потоков)`;
+
+      const jumpsPayload = state.jumpTable.map(j => ({
+        d: '0x' + j.dist.toString(16),
+        x: '0x' + j.pt.x.toString(16),
+        y: '0x' + j.pt.y.toString(16)
+      }));
+
+      const workerBlob = new Blob([createKangarooWorkerCode()], { type: 'application/javascript' });
+      const workerUrl = URL.createObjectURL(workerBlob);
+
+      const midPoint = rangeStart + (rangeWidth >> 1n);
+      const halfSpan = rangeWidth > 4n ? (rangeWidth >> 2n) : 1n;
+
+      for (let t = 0; t < threads; t++) {
+        const kangaroos = [];
+        const halfHerd = Math.floor(herdPerThread / 2);
+
+        // Tame kangaroos: стартуют вокруг середины диапазона с известным скаляром d_tame
+        for (let i = 0; i < halfHerd; i++) {
+          const rnd = randomBigIntBelow(halfSpan > 0n ? halfSpan : 1n);
+          const tameScalar = rangeStart + ((midPoint - rangeStart + rnd) % (rangeWidth + 1n));
+          const pt = Secp.scalarMult(tameScalar);
+          kangaroos.push({
+            type: 0,
+            x: '0x' + pt.x.toString(16),
+            y: '0x' + pt.y.toString(16),
+            dist: '0x' + tameScalar.toString(16)
+          });
+        }
+
+        // Wild kangaroos: стартуют от TargetPoint + d_wild * G
+        for (let i = 0; i < herdPerThread - halfHerd; i++) {
+          const wildOffset = randomBigIntBelow(halfSpan > 0n ? halfSpan : 1n) + 1n;
+          const offsetPt = Secp.scalarMult(wildOffset);
+          const pt = Secp.affineAdd(state.targetPoint, offsetPt);
+          kangaroos.push({
+            type: 1,
+            x: '0x' + pt.x.toString(16),
+            y: '0x' + pt.y.toString(16),
+            dist: '0x' + wildOffset.toString(16)
+          });
+        }
+
+        const worker = new Worker(workerUrl);
+        worker.onmessage = (ev) => handleWorkerMessage(ev.data);
+        worker.onerror = (err) => log(`Worker #${t} error: ${err.message}`, 'err');
+        worker.postMessage({
+          cmd: 'start',
+          workerId: t,
+          dpMaskHex: '0x' + dpMask.toString(16),
+          jumps: jumpsPayload,
+          kangaroos
+        });
+        state.workers.push(worker);
+      }
+
+      URL.revokeObjectURL(workerUrl);
+
+      log(`Кенгуру запущен: ${threads} потоков × ${herdPerThread} кенгуру, DP=${dpBits} бит, M=${state.jumpTable.length}.`, 'ok');
+
+      state.timerId = setInterval(updateTelemetry, 350);
+    }
+
+    function handleWorkerMessage(data) {
+      if (!state.running) return;
+      state.totalJumps += data.jumpsDone;
+
+      for (const dp of data.dps) {
+        if (dp.type === 0) state.tameDpCount++;
+        else state.wildDpCount++;
+
+        const existing = state.dpTable.get(dp.xHex);
+        if (existing) {
+          if (existing.type !== dp.type) {
+            const tameDist = dp.type === 0 ? BigInt('0x' + dp.distHex) : existing.dist;
+            const wildDist = dp.type === 1 ? BigInt('0x' + dp.distHex) : existing.dist;
+
+            // Проверяем оба знака на случай инверсии Y-координаты
+            const candidates = [
+              Secp.mod(tameDist - wildDist, Secp.N),
+              Secp.mod(-tameDist - wildDist, Secp.N)
+            ];
+
+            for (const cand of candidates) {
+              if (cand === 0n) continue;
+              const checkPt = Secp.scalarMult(cand);
+              if (checkPt && checkPt.x === state.targetPoint.x && checkPt.y === state.targetPoint.y) {
+                onKeyFound(cand, checkPt);
+                return;
+              }
+            }
+          }
+        } else {
+          state.dpTable.set(dp.xHex, {
+            type: dp.type,
+            dist: BigInt('0x' + dp.distHex)
+          });
+        }
+      }
+    }
+
+    function onKeyFound(privBigInt, pt) {
+      const elapsed = performance.now() - state.startTime;
+      updateTelemetry();
+      stopKangarooEngine('');
+
+      const privHex = '0x' + privBigInt.toString(16);
+      const pubHex = Secp.compressPubKey(pt);
+      const addr = pubKeyToP2PKH(pubHex);
+
+      state.foundKeyHex = privHex;
+      el.foundPrivHex.textContent = privHex;
+      el.foundPubHex.textContent = pubHex;
+      el.foundAddress.textContent = addr;
+      el.foundBanner.classList.add('visible');
+
+      el.engineStateBadge.className = 'badge badge-emerald';
+      el.engineStateBadge.textContent = '✓ Ключ найден!';
+
+      log(`🎉 КОЛЛИЗИЯ НАЙДЕНА за ${(elapsed / 1000).toFixed(2)} сек (${formatNumber(state.totalJumps)} прыжков)!`, 'ok');
+      log(`Приватный ключ: ${privHex} | Адрес: ${addr}`, 'ok');
+      showToast('🎉 Коллизия найдена и проверена!');
+    }
+
+    function updateTelemetry() {
+      const elapsedMs = Math.max(1, performance.now() - state.startTime);
+      const speed = Math.round((state.totalJumps / elapsedMs) * 1000);
+      el.metricSpeed.textContent = `${formatNumber(speed)} j/s`;
+      el.metricJumps.textContent = formatNumber(state.totalJumps);
+      el.metricDps.textContent = formatNumber(state.dpTable.size);
+      el.metricTameWild.textContent = `${formatNumber(state.tameDpCount)} / ${formatNumber(state.wildDpCount)}`;
+      el.metricTime.textContent = formatTime(elapsedMs);
+    }
+
+    /* =====================================================================
+       8. SELF-TEST (Real 140-bit Key Collision Verification)
+       ===================================================================== */
+    function runSelfTest() {
+      if (state.running) stopKangarooEngine('Остановлено перед тестом');
+
+      const base140 = 1n << 139n; // 0x80000000000000000000000000000000000
+      const testWindow = 1n << 16n; // 65 536 ключей (~256 прыжков до коллизии)
+      const secretOffset = randomBigIntBelow(testWindow - 10n) + 5n;
+      const secretKey = base140 + secretOffset;
+      const secretPt = Secp.scalarMult(secretKey);
+      const secretPubHex = Secp.compressPubKey(secretPt);
+
+      el.targetPubKeyInput.value = secretPubHex;
+      validateTargetKey(true);
+
+      // Настраиваем быстрые параметры для гарантированной коллизии за 1-2 сек
+      el.jumpCountSelect.value = '16';
+      el.baseJumpInput.value = '0x1';
+      el.dpBitsInput.value = '6';
+      el.herdSizeInput.value = '32';
+
+      log(`⚡ Запуск самопроверки: сгенерирован тестовый 140-битный ключ в окне 2¹⁶ от 2¹³⁹...`, 'warn');
+      startKangarooEngine({
+        start: base140,
+        end: base140 + testWindow
+      });
+    }
+
+    /* =====================================================================
+       9. EVENT LISTENERS & INITIALIZATION
+       ===================================================================== */
+    function bindEvents() {
+      el.btnValidateTarget.addEventListener('click', () => validateTargetKey(false));
+      el.targetPubKeyInput.addEventListener('change', () => validateTargetKey(false));
+
+      el.jumpCountSelect.addEventListener('change', buildJumpTable);
+      el.baseJumpInput.addEventListener('change', buildJumpTable);
+
+      el.dsBitsInput.addEventListener('change', syncRangeFromBits);
+
+      document.querySelectorAll('.btn-preset').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const parts = parseInt(btn.dataset.parts, 10);
+          el.dsPartsInput.value = parts;
+          updatePresetButtons(parts);
+          generateCustomDataset();
+        });
+      });
+
+      el.dsShowUncompressed.addEventListener('change', renderDatasetTable);
+      el.btnAddManualKey.addEventListener('click', addManualKeyToDataset);
+      el.btnResetSegment.addEventListener('click', clearSelectedSegment);
+
+      el.btnCancelDataset.addEventListener('click', () => {
+        if (state.isGeneratingDataset) state.cancelDatasetGen = true;
+      });
+
+      el.btnDsPrevPage.addEventListener('click', () => {
+        if (state.dsPage > 1) {
+          state.dsPage--;
+          renderDatasetTable();
+        }
+      });
+
+      el.btnDsNextPage.addEventListener('click', () => {
+        const totalPages = Math.ceil(state.dataset.length / state.dsPageSize);
+        if (state.dsPage < totalPages) {
+          state.dsPage++;
+          renderDatasetTable();
+        }
+      });
+
+      el.btnGenDataset.addEventListener('click', generateCustomDataset);
+      el.btnExportJson.addEventListener('click', exportDatasetJson);
+      el.btnExportCsv.addEventListener('click', exportDatasetCsv);
+
+      el.btnStartKangaroo.addEventListener('click', () => startKangarooEngine());
+      el.btnStopKangaroo.addEventListener('click', () => stopKangarooEngine('Остановлено пользователем'));
+      el.btnSelfTest.addEventListener('click', runSelfTest);
+
+      el.btnCopyFoundKey.addEventListener('click', () => {
+        if (state.foundKeyHex) copyText(state.foundKeyHex);
+      });
+
+      el.btnClearLog.addEventListener('click', () => {
+        el.logBox.innerHTML = '';
+      });
+    }
+
+    function initApp() {
+      try {
+        const hw = navigator.hardwareConcurrency || 4;
+        el.threadsInput.value = Math.max(1, Math.min(hw, 16));
+        bindEvents();
+        validateTargetKey(true);
+        buildJumpTable();
+        generateCustomDataset();
+        log(`Система инициализирована. Доступно логических ядер CPU: ${hw}.`, 'ok');
+      } catch (err) {
+        log(`Ошибка инициализации: ${err.message}`, 'err');
+      }
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initApp);
+    } else {
+      initApp();
+    }
+  </script>
+</body>
+</html>
